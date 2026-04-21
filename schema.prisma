@@ -1,0 +1,184 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  owner
+  admin
+  member
+  client
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  done
+}
+
+enum ClientStatus {
+  active
+  archived
+}
+
+enum SubscriptionPlan {
+  free
+  pro
+  team
+  enterprise
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  cancelled
+}
+
+model User {
+  id           String             @id @default(uuid())
+  cognitoSub   String             @unique
+  email        String             @unique
+  name         String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  memberships  WorkspaceMember[]
+  assignedTasks Task[]            @relation("TaskAssignee")
+  uploadedFiles File[]            @relation("FileUploader")
+  auditLogs    AuditLog[]
+}
+
+model Workspace {
+  id           String             @id @default(uuid())
+  name         String
+  slug         String?            @unique
+  plan         SubscriptionPlan   @default(free)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  members      WorkspaceMember[]
+  clients      Client[]
+  tasks        Task[]
+  files        File[]
+  invites      Invitation[]
+  subscription Subscription?
+  auditLogs    AuditLog[]
+}
+
+model WorkspaceMember {
+  id          String         @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole
+  status      String         @default("active")
+  createdAt   DateTime       @default(now())
+
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Client {
+  id          String       @id @default(uuid())
+  workspaceId String
+  name        String
+  email       String?
+  company     String?
+  status      ClientStatus @default(active)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+  files       File[]
+
+  @@index([workspaceId])
+}
+
+model Task {
+  id           String      @id @default(uuid())
+  workspaceId  String
+  clientId     String
+  title        String
+  description  String?
+  status       TaskStatus  @default(todo)
+  assignedToId String?
+  dueDate      DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client       Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assignedTo   User?       @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([clientId])
+  @@index([assignedToId])
+}
+
+model File {
+  id             String    @id @default(uuid())
+  workspaceId    String
+  clientId       String
+  uploadedById   String
+  filename       String
+  fileUrl        String
+  contentType    String
+  isClientVisible Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client         Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  uploadedBy     User      @relation("FileUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([clientId])
+}
+
+model Invitation {
+  id          String    @id @default(uuid())
+  workspaceId String
+  email       String
+  role        WorkspaceRole @default(member)
+  token       String    @unique
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model Subscription {
+  id           String             @id @default(uuid())
+  workspaceId  String             @unique
+  plan         SubscriptionPlan   @default(free)
+  status       SubscriptionStatus @default(trialing)
+  renewalDate  DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  workspace    Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  workspaceId String
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([userId])
+}
